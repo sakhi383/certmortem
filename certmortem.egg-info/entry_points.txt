@@ -1,0 +1,2 @@
+[console_scripts]
+certmortem = certmortem.cli:main

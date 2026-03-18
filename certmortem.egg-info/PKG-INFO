@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: certmortem
+Version: 0.2.0
+Summary: Post-Breach Certificate & Secret Forensics
+Requires-Python: >=3.11
+Requires-Dist: requests>=2.31.0
+Requires-Dist: cryptography>=41.0.0
+Requires-Dist: dnspython>=2.4.0
+Requires-Dist: flask>=3.0.0
+Requires-Dist: flask-cors>=4.0.0
+Dynamic: requires-dist
+Dynamic: requires-python
+Dynamic: summary

@@ -1,0 +1,1068 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CertMortem — Post-Breach Forensics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:        #0a0c0f;
+  --bg2:       #0f1318;
+  --bg3:       #141820;
+  --border:    #1e2530;
+  --border2:   #2a3340;
+  --text:      #c8d4e0;
+  --text2:     #6a7d90;
+  --text3:     #3d5060;
+  --red:       #e05050;
+  --red-dim:   #8b2020;
+  --amber:     #d4933a;
+  --amber-dim: #7a4d10;
+  --green:     #4caf7a;
+  --green-dim: #1a4d30;
+  --blue:      #4a9fd4;
+  --blue-dim:  #1a3d5c;
+  --purple:    #9b72d4;
+  --mono: 'IBM Plex Mono', monospace;
+  --sans: 'IBM Plex Sans', sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.6;
+  min-height: 100vh;
+}
+
+/* Scanline overlay */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.03) 2px,
+    rgba(0,0,0,0.03) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.container { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+
+/* Header */
+header {
+  border-bottom: 1px solid var(--border);
+  padding: 20px 0;
+  position: sticky;
+  top: 0;
+  background: rgba(10,12,15,0.95);
+  backdrop-filter: blur(8px);
+  z-index: 100;
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.logo {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.logo-text {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  color: var(--red);
+}
+
+.logo-sub {
+  font-size: 11px;
+  color: var(--text3);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text3);
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Hero */
+.hero {
+  padding: 64px 0 48px;
+  text-align: center;
+}
+
+.hero-eyebrow {
+  font-size: 11px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--text3);
+  margin-bottom: 20px;
+}
+
+.hero-title {
+  font-size: 42px;
+  font-weight: 300;
+  letter-spacing: -2px;
+  line-height: 1.1;
+  margin-bottom: 12px;
+  color: var(--text);
+}
+
+.hero-title span {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.hero-desc {
+  font-family: var(--sans);
+  font-size: 15px;
+  color: var(--text2);
+  max-width: 520px;
+  margin: 0 auto 40px;
+  line-height: 1.7;
+}
+
+/* Scan form */
+.scan-form {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 24px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.input-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.domain-input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: 2px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.domain-input::placeholder { color: var(--text3); }
+.domain-input:focus { border-color: var(--red-dim); }
+
+.scan-btn {
+  background: var(--red);
+  border: none;
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 24px;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  letter-spacing: 0.5px;
+  transition: background 0.15s, transform 0.1s;
+}
+
+.scan-btn:hover { background: #c04040; }
+.scan-btn:active { transform: scale(0.98); }
+.scan-btn:disabled { background: var(--red-dim); cursor: not-allowed; }
+
+.optional-tokens {
+  display: flex;
+  gap: 8px;
+}
+
+.token-input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 7px 12px;
+  border-radius: 2px;
+  outline: none;
+}
+
+.token-input::placeholder { color: var(--text3); }
+
+.token-label {
+  font-size: 11px;
+  color: var(--text3);
+  margin-bottom: 6px;
+  letter-spacing: 0.3px;
+}
+
+/* Progress */
+.progress-section {
+  max-width: 640px;
+  margin: 32px auto 0;
+  display: none;
+}
+
+.progress-section.active { display: block; }
+
+.progress-bar-track {
+  height: 2px;
+  background: var(--border);
+  border-radius: 1px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: var(--red);
+  border-radius: 1px;
+  transition: width 0.4s ease;
+  width: 0%;
+}
+
+.progress-log {
+  font-size: 12px;
+  color: var(--text2);
+}
+
+.progress-log::before { content: '> '; color: var(--text3); }
+
+/* Results */
+.results-section {
+  padding: 0 0 64px;
+  display: none;
+}
+
+.results-section.active { display: block; }
+
+/* Summary cards */
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 32px;
+}
+
+.summary-card {
+  background: var(--bg2);
+  padding: 20px;
+}
+
+.summary-val {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+.summary-val.red { color: var(--red); }
+.summary-val.amber { color: var(--amber); }
+.summary-val.green { color: var(--green); }
+.summary-val.neutral { color: var(--text); }
+
+.summary-label {
+  font-size: 11px;
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* Risk banner */
+.risk-banner {
+  border: 1px solid;
+  border-radius: 2px;
+  padding: 12px 16px;
+  margin-bottom: 32px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.risk-banner.critical { border-color: var(--red); background: rgba(224,80,80,0.06); color: var(--red); }
+.risk-banner.high     { border-color: var(--amber); background: rgba(212,147,58,0.06); color: var(--amber); }
+.risk-banner.medium   { border-color: var(--blue); background: rgba(74,159,212,0.06); color: var(--blue); }
+.risk-banner.low      { border-color: var(--green); background: rgba(76,175,122,0.06); color: var(--green); }
+
+.risk-icon { font-size: 16px; }
+
+/* Section */
+.section {
+  margin-bottom: 32px;
+}
+
+.section-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.section-title {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+
+.section-count {
+  font-size: 11px;
+  color: var(--text3);
+}
+
+/* Finding cards */
+.finding-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.finding-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s;
+}
+
+.finding-header:hover { background: var(--bg3); }
+
+.severity-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  padding: 2px 8px;
+  border-radius: 1px;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.badge-critical { background: rgba(224,80,80,0.15); color: var(--red); border: 1px solid var(--red-dim); }
+.badge-high     { background: rgba(212,147,58,0.15); color: var(--amber); border: 1px solid var(--amber-dim); }
+.badge-medium   { background: rgba(74,159,212,0.15); color: var(--blue); border: 1px solid var(--blue-dim); }
+.badge-low      { background: rgba(76,175,122,0.15); color: var(--green); border: 1px solid var(--green-dim); }
+.badge-info     { background: rgba(106,125,144,0.15); color: var(--text2); border: 1px solid var(--border2); }
+
+.finding-title { flex: 1; font-size: 13px; }
+.finding-chevron { color: var(--text3); transition: transform 0.2s; font-size: 10px; }
+.finding-card.open .finding-chevron { transform: rotate(180deg); }
+
+.finding-body {
+  display: none;
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.finding-card.open .finding-body { display: block; }
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+  padding-top: 12px;
+}
+
+.detail-key { color: var(--text3); font-size: 11px; padding-top: 2px; }
+.detail-val { color: var(--text); font-size: 12px; word-break: break-all; }
+
+.remediation-block {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 12px 14px;
+  margin-top: 10px;
+}
+
+.remediation-label {
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--green);
+  margin-bottom: 8px;
+}
+
+.remediation-cmd {
+  font-size: 12px;
+  color: var(--text2);
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.remediation-cmd:last-child { border-bottom: none; }
+.remediation-cmd.comment { color: var(--text3); }
+
+/* Priority checklist */
+.checklist {
+  list-style: none;
+}
+
+.checklist-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  margin-bottom: 6px;
+  background: var(--bg2);
+}
+
+.checklist-item:hover { border-color: var(--border2); }
+
+.checklist-num {
+  font-size: 11px;
+  color: var(--text3);
+  flex-shrink: 0;
+  padding-top: 1px;
+}
+
+.checklist-content { flex: 1; }
+.checklist-action { font-size: 13px; margin-bottom: 4px; }
+.checklist-reason { font-size: 11px; color: var(--text3); }
+
+/* Subdomain list */
+.subdomain-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.subdomain-pill {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--text2);
+}
+
+/* Empty state */
+.empty-state {
+  padding: 24px;
+  text-align: center;
+  color: var(--text3);
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}
+
+/* Export bar */
+.export-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  margin-top: 32px;
+}
+
+.export-btn {
+  background: transparent;
+  border: 1px solid var(--border2);
+  color: var(--text2);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 6px 14px;
+  border-radius: 2px;
+  cursor: pointer;
+  letter-spacing: 0.3px;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.export-btn:hover { border-color: var(--red-dim); color: var(--text); }
+
+.export-label { font-size: 11px; color: var(--text3); margin-right: 4px; }
+
+/* Disclaimer */
+.disclaimer {
+  text-align: center;
+  padding: 24px 0;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text3);
+  line-height: 1.8;
+}
+
+@media (max-width: 640px) {
+  .hero-title { font-size: 28px; }
+  .summary-grid { grid-template-columns: repeat(2, 1fr); }
+  .optional-tokens { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <div class="header-inner">
+      <div class="logo">
+        <span class="logo-text">CertMortem</span>
+        <span class="logo-sub">v0.1.0</span>
+      </div>
+      <div class="status-bar">
+        <div class="status-dot"></div>
+        <span>All scanners online</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <div class="hero">
+    <div class="hero-eyebrow">Post-Breach Forensics Tool</div>
+    <h1 class="hero-title">
+      Know your<br><span>blast radius</span><br>in 60 seconds
+    </h1>
+    <p class="hero-desc">
+      After a breach, CertMortem correlates your exposed certificates,
+      leaked secrets, and breach history — then tells you exactly what to revoke right now.
+    </p>
+
+    <div class="scan-form">
+      <div class="input-row">
+        <input
+          type="text"
+          class="domain-input"
+          id="domainInput"
+          placeholder="target-domain.com"
+          spellcheck="false"
+          autocomplete="off"
+        />
+        <button class="scan-btn" id="scanBtn" onclick="startScan()">
+          SCAN
+        </button>
+      </div>
+      <div class="token-label">Optional: API tokens for deeper scanning (stored in memory only)</div>
+      <div class="optional-tokens">
+        <input type="password" class="token-input" id="githubToken" placeholder="GitHub token (ghp_...)">
+        <input type="password" class="token-input" id="hibpKey" placeholder="HIBP API key">
+      </div>
+    </div>
+
+    <div class="progress-section" id="progressSection">
+      <div class="progress-bar-track">
+        <div class="progress-bar-fill" id="progressBar"></div>
+      </div>
+      <div class="progress-log" id="progressLog">Initializing...</div>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div class="results-section" id="resultsSection">
+
+    <!-- Risk banner -->
+    <div class="risk-banner" id="riskBanner">
+      <span class="risk-icon">⬛</span>
+      <span id="riskText"></span>
+    </div>
+
+    <!-- Summary grid -->
+    <div class="summary-grid" id="summaryGrid"></div>
+
+    <!-- Priority actions -->
+    <div class="section" id="prioritySection">
+      <div class="section-header">
+        <span class="section-title">Priority Actions</span>
+        <span class="section-count" id="priorityCount"></span>
+      </div>
+      <ul class="checklist" id="priorityList"></ul>
+    </div>
+
+    <!-- Certificates -->
+    <div class="section" id="certSection">
+      <div class="section-header">
+        <span class="section-title">Certificates</span>
+        <span class="section-count" id="certCount"></span>
+      </div>
+      <div id="certList"></div>
+    </div>
+
+    <!-- Secrets -->
+    <div class="section" id="secretSection">
+      <div class="section-header">
+        <span class="section-title">Secrets in Public Code</span>
+        <span class="section-count" id="secretCount"></span>
+      </div>
+      <div id="secretList"></div>
+    </div>
+
+    <!-- Breaches -->
+    <div class="section" id="breachSection">
+      <div class="section-header">
+        <span class="section-title">Data Breaches</span>
+        <span class="section-count" id="breachCount"></span>
+      </div>
+      <div id="breachList"></div>
+    </div>
+
+    <!-- DNS / Recon -->
+    <div class="section" id="reconSection">
+      <div class="section-header">
+        <span class="section-title">DNS & Email Security</span>
+        <span class="section-count" id="reconCount"></span>
+      </div>
+      <div id="reconList"></div>
+    </div>
+
+    <!-- Subdomains -->
+    <div class="section" id="subdomainSection">
+      <div class="section-header">
+        <span class="section-title">Discovered Subdomains</span>
+        <span class="section-count" id="subdomainCount"></span>
+      </div>
+      <div class="subdomain-list" id="subdomainList"></div>
+    </div>
+
+    <!-- Export -->
+    <div class="export-bar">
+      <span class="export-label">Export:</span>
+      <button class="export-btn" onclick="exportJSON()">JSON Report</button>
+      <button class="export-btn" onclick="exportText()">Text Report</button>
+    </div>
+
+  </div>
+
+</main>
+
+<footer class="container">
+  <div class="disclaimer">
+    CertMortem uses only public data sources (CT logs, GitHub public search, HIBP, DNS).<br>
+    Only scan domains you own or have explicit written permission to test.<br>
+    Not a substitute for professional incident response.
+  </div>
+</footer>
+
+<script>
+let currentResults = null;
+let currentDomain = '';
+let pollInterval = null;
+
+function startScan() {
+  const domain = document.getElementById('domainInput').value.trim();
+  if (!domain) {
+    document.getElementById('domainInput').focus();
+    return;
+  }
+
+  currentDomain = domain;
+  document.getElementById('scanBtn').disabled = true;
+  document.getElementById('scanBtn').textContent = 'SCANNING...';
+  document.getElementById('resultsSection').classList.remove('active');
+
+  const progressSection = document.getElementById('progressSection');
+  progressSection.classList.add('active');
+  setProgress(0, 'Starting scan...');
+
+  const body = { domain };
+  const githubToken = document.getElementById('githubToken').value.trim();
+  const hibpKey = document.getElementById('hibpKey').value.trim();
+  if (githubToken) body.github_token = githubToken;
+  if (hibpKey) body.hibp_key = hibpKey;
+
+  fetch('/api/scan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.error) throw new Error(data.error);
+    pollForResults(data.scan_id);
+  })
+  .catch(err => {
+    setProgress(0, `Error: ${err.message}`);
+    resetScanBtn();
+  });
+}
+
+function pollForResults(scanId) {
+  let lastStep = '';
+  pollInterval = setInterval(() => {
+    fetch(`/api/scan/${scanId}/status`)
+    .then(r => r.json())
+    .then(status => {
+      if (status.step && status.step !== lastStep) {
+        lastStep = status.step;
+        setProgress(status.progress || 0, status.step);
+      }
+      if (status.status === 'complete') {
+        clearInterval(pollInterval);
+        setProgress(100, 'Building report...');
+        fetch(`/api/scan/${scanId}/results`)
+          .then(r => r.json())
+          .then(results => renderResults(results));
+      } else if (status.status === 'error') {
+        clearInterval(pollInterval);
+        setProgress(0, status.step || 'Scan failed');
+        resetScanBtn();
+      }
+    });
+  }, 600);
+}
+
+function setProgress(pct, msg) {
+  document.getElementById('progressBar').style.width = pct + '%';
+  document.getElementById('progressLog').textContent = msg;
+}
+
+function resetScanBtn() {
+  document.getElementById('scanBtn').disabled = false;
+  document.getElementById('scanBtn').textContent = 'SCAN';
+}
+
+function renderResults(results) {
+  currentResults = results;
+  resetScanBtn();
+  setProgress(100, 'Scan complete.');
+
+  const s = results.summary || {};
+  const activeCerts    = s.active_on_server || 0;
+  const activeProblem  = s.active_with_issues || 0;
+  const validNotDep    = s.valid_not_deployed || 0;
+  const privateKeys    = s.private_keys_exposed || 0;
+  const shadowSubs     = s.shadow_subdomains || 0;
+  const criticalSecrets = s.critical_high_secrets || 0;
+  const pwdBreaches    = s.password_breaches || 0;
+
+  // Risk banner — only fires on actual problems, not healthy certs
+  const totalRisk = privateKeys * 40 + activeProblem * 25 + criticalSecrets * 20 + pwdBreaches * 25 + shadowSubs * 10;
+  const banner = document.getElementById('riskBanner');
+  const riskText = document.getElementById('riskText');
+  banner.className = 'risk-banner';
+  if (totalRisk >= 60) {
+    banner.classList.add('critical');
+    riskText.textContent = 'CRITICAL — Immediate action required. Evidence of active compromise.';
+  } else if (totalRisk >= 30) {
+    banner.classList.add('high');
+    riskText.textContent = 'HIGH — Action required within 24 hours.';
+  } else if (totalRisk >= 10) {
+    banner.classList.add('medium');
+    riskText.textContent = 'MEDIUM — Issues found. Review findings this week.';
+  } else {
+    banner.classList.add('low');
+    riskText.textContent = 'LOW — No critical issues found. Certificates and secrets appear healthy.';
+  }
+
+  // Summary grid
+  const summaryGrid = document.getElementById('summaryGrid');
+  summaryGrid.innerHTML = [
+    { val: s.total_certificates || 0, label: 'Certificates in CT logs', color: 'neutral' },
+    { val: activeCerts,               label: 'Active on server',         color: activeProblem > 0 ? 'red' : 'green' },
+    { val: privateKeys,               label: 'Private keys exposed',     color: privateKeys > 0 ? 'red' : 'green' },
+    { val: shadowSubs,                label: 'Shadow subdomains',        color: shadowSubs > 0 ? 'amber' : 'green' },
+    { val: criticalSecrets,           label: 'Critical secrets',         color: criticalSecrets > 0 ? 'red' : 'green' },
+    { val: pwdBreaches,               label: 'Password breaches',        color: pwdBreaches > 0 ? 'red' : 'green' },
+  ].map(c => `
+    <div class="summary-card">
+      <div class="summary-val ${c.color}">${c.val}</div>
+      <div class="summary-label">${c.label}</div>
+    </div>
+  `).join('');
+
+  // Priority actions
+  const actions = results.priority_actions || [];
+  document.getElementById('priorityCount').textContent = `${actions.length} items`;
+  const priorityList = document.getElementById('priorityList');
+  if (actions.length === 0) {
+    priorityList.innerHTML = '<div class="empty-state">No critical actions identified.</div>';
+  } else {
+    priorityList.innerHTML = actions.map((a, i) => `
+      <li class="checklist-item">
+        <span class="checklist-num">${String(i+1).padStart(2,'0')}</span>
+        <div class="checklist-content">
+          <div class="checklist-action">${escHtml(a.action)}</div>
+          <div class="checklist-reason">${escHtml(a.reason || '')}</div>
+          ${a.commands && a.commands.length ? `
+            <div class="remediation-block" style="margin-top:8px">
+              ${a.commands.map(cmd => `<div class="remediation-cmd ${cmd.startsWith('#') ? 'comment' : ''}">${escHtml(cmd)}</div>`).join('')}
+            </div>` : ''}
+        </div>
+      </li>
+    `).join('');
+  }
+
+  // Certificates
+  const certs = results.certificates || [];
+  document.getElementById('certCount').textContent = `${certs.length} found · ${activeCerts} active on server · ${validNotDep} valid not deployed`;  renderFindings('certList', certs, renderCert);
+
+  // Secrets
+  const secretsArr = results.secrets || [];
+  document.getElementById('secretCount').textContent = `${secretsArr.length} found`;
+  renderFindings('secretList', secretsArr, renderSecret);
+
+  // Breaches
+  const breachesArr = results.breaches || [];
+  document.getElementById('breachCount').textContent = `${breachesArr.length} found`;
+  renderFindings('breachList', breachesArr, renderBreach);
+
+  // Recon
+  const reconFindings = (results.recon || {}).findings || [];
+  document.getElementById('reconCount').textContent = `${reconFindings.length} issues`;
+  renderFindings('reconList', reconFindings, renderRecon);
+
+  // Subdomains
+  const subs = (results.recon || {}).subdomains || [];
+  document.getElementById('subdomainCount').textContent = `${subs.length} live`;
+  const subList = document.getElementById('subdomainList');
+  if (subs.length === 0) {
+    subList.innerHTML = '<div class="empty-state">No subdomains discovered.</div>';
+  } else {
+    subList.innerHTML = subs.map(s => `<span class="subdomain-pill">${escHtml(s)}</span>`).join('');
+  }
+
+  document.getElementById('resultsSection').classList.add('active');
+  document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderFindings(containerId, items, renderFn) {
+  const el = document.getElementById(containerId);
+  if (!items || items.length === 0) {
+    el.innerHTML = '<div class="empty-state">No findings.</div>';
+    return;
+  }
+  el.innerHTML = items.slice(0, 25).map((item, i) => renderFn(item, i)).join('');
+  // Attach toggle listeners
+  el.querySelectorAll('.finding-header').forEach(header => {
+    header.addEventListener('click', () => {
+      header.closest('.finding-card').classList.toggle('open');
+    });
+  });
+}
+
+function severityBadge(severity) {
+  const s = (severity || 'info').toLowerCase();
+  const map = { critical: 'critical', high: 'high', medium: 'medium', low: 'low' };
+  const cls = map[s] || 'info';
+  return `<span class="severity-badge badge-${cls}">${s}</span>`;
+}
+
+function scoreToSeverity(score) {
+  if (score >= 80) return 'critical';
+  if (score >= 60) return 'high';
+  if (score >= 40) return 'medium';
+  return 'low';
+}
+
+function deploymentBadge(status) {
+  const map = {
+    'active-on-server':   ['badge-critical', 'ACTIVE ON SERVER'],
+    'valid-not-deployed': ['badge-medium',   'VALID · NOT DEPLOYED'],
+    'revoked':            ['badge-info',     'REVOKED'],
+    'expired':            ['badge-info',     'EXPIRED'],
+  };
+  const [cls, label] = map[status] || ['badge-info', status?.toUpperCase() || 'UNKNOWN'];
+  return `<span class="severity-badge ${cls}">${label}</span>`;
+}
+
+function renderCert(cert, i) {
+  const depStatus = cert.deployment_status || 'unknown';
+  const sev = scoreToSeverity(cert.risk_score || 0);
+  const sans = (cert.san_domains || []).slice(0, 4).join(', ');
+  const wildcard = cert.is_wildcard ? `<div style="color:var(--amber);font-size:11px;padding:4px 0">Wildcard certificate — covers all subdomains</div>` : '';
+  const daysLeft = cert.days_until_expiry;
+  const daysLabel = daysLeft < 0 ? `expired ${Math.abs(daysLeft)}d ago` : `${daysLeft}d remaining`;
+  return `
+  <div class="finding-card">
+    <div class="finding-header">
+      ${deploymentBadge(depStatus)}
+      ${severityBadge(sev)}
+      <span class="finding-title">${escHtml((cert.san_domains || ['unknown'])[0])}</span>
+      <span class="finding-chevron">▼</span>
+    </div>
+    <div class="finding-body">
+      ${wildcard}
+      <div class="detail-grid">
+        <span class="detail-key">Issuer</span><span class="detail-val">${escHtml(cert.issuer || 'unknown')}</span>
+        <span class="detail-key">Serial</span><span class="detail-val">${escHtml(cert.serial || '')}</span>
+        <span class="detail-key">Expires</span><span class="detail-val">${escHtml(cert.not_after || '')} (${daysLabel})</span>
+        <span class="detail-key">OCSP</span><span class="detail-val">${escHtml(cert.ocsp_status || 'unknown')}</span>
+        ${sans ? `<span class="detail-key">SANs</span><span class="detail-val">${escHtml(sans)}</span>` : ''}
+      </div>
+      ${(cert.remediation || []).length ? `
+        <div class="remediation-block">
+          <div class="remediation-label">Remediation</div>
+          ${(cert.remediation || []).map(cmd => `<div class="remediation-cmd ${cmd.startsWith('#') ? 'comment' : ''}">${escHtml(cmd)}</div>`).join('')}
+        </div>` : ''}
+    </div>
+  </div>`;
+}
+
+function renderSecret(secret, i) {
+  return `
+  <div class="finding-card">
+    <div class="finding-header">
+      ${severityBadge(secret.severity)}
+      <span class="finding-title">${escHtml(secret.secret_type)} — ${escHtml(secret.repo || 'unknown repo')}</span>
+      <span class="finding-chevron">▼</span>
+    </div>
+    <div class="finding-body">
+      <div class="detail-grid">
+        <span class="detail-key">Value</span><span class="detail-val">${escHtml(secret.raw_value || '****')}</span>
+        <span class="detail-key">File</span><span class="detail-val">${escHtml(secret.file_path || '')}</span>
+        <span class="detail-key">Commit</span><span class="detail-val">${escHtml(secret.commit_sha || '')}</span>
+        <span class="detail-key">URL</span><span class="detail-val"><a href="${escHtml(secret.source_url || '#')}" target="_blank" rel="noopener" style="color:var(--blue)">${escHtml((secret.source_url || '').substring(0,60))}...</a></span>
+      </div>
+      ${(secret.remediation || []).length ? `
+        <div class="remediation-block">
+          <div class="remediation-label">Remediation</div>
+          ${(secret.remediation || []).map(cmd => `<div class="remediation-cmd ${cmd.startsWith('#') ? 'comment' : ''}">${escHtml(cmd)}</div>`).join('')}
+        </div>` : ''}
+    </div>
+  </div>`;
+}
+
+function renderBreach(breach, i) {
+  const sev = scoreToSeverity(breach.risk_score || 0);
+  const dataClasses = (breach.data_classes || []).slice(0, 5).join(', ');
+  return `
+  <div class="finding-card">
+    <div class="finding-header">
+      ${severityBadge(sev)}
+      <span class="finding-title">${escHtml(breach.breach_name)} — ${breach.pwn_count ? breach.pwn_count.toLocaleString() + ' records' : 'unknown count'}</span>
+      <span class="finding-chevron">▼</span>
+    </div>
+    <div class="finding-body">
+      <div class="detail-grid">
+        <span class="detail-key">Date</span><span class="detail-val">${escHtml(breach.breach_date || 'unknown')}</span>
+        <span class="detail-key">Verified</span><span class="detail-val">${breach.is_verified ? 'Yes' : 'No'}</span>
+        <span class="detail-key">Passwords</span><span class="detail-val" style="color:${breach.has_passwords ? 'var(--red)' : 'var(--green)'}">${breach.has_passwords ? 'YES — force reset' : 'Not included'}</span>
+        ${dataClasses ? `<span class="detail-key">Data types</span><span class="detail-val">${escHtml(dataClasses)}</span>` : ''}
+      </div>
+      ${(breach.remediation || []).length ? `
+        <div class="remediation-block">
+          <div class="remediation-label">Remediation</div>
+          ${(breach.remediation || []).map(cmd => `<div class="remediation-cmd ${cmd.startsWith('#') ? 'comment' : ''}">${escHtml(cmd)}</div>`).join('')}
+        </div>` : ''}
+    </div>
+  </div>`;
+}
+
+function renderRecon(finding, i) {
+  const sev = scoreToSeverity(finding.risk_score || 0);
+  return `
+  <div class="finding-card">
+    <div class="finding-header">
+      ${severityBadge(sev)}
+      <span class="finding-title">${escHtml(finding.title || finding.finding_type)}</span>
+      <span class="finding-chevron">▼</span>
+    </div>
+    <div class="finding-body">
+      <div style="color:var(--text2);font-size:12px;padding:12px 0">${escHtml(finding.detail || '')}</div>
+      ${(finding.remediation || []).length ? `
+        <div class="remediation-block">
+          <div class="remediation-label">Remediation</div>
+          ${(finding.remediation || []).map(cmd => `<div class="remediation-cmd ${cmd.startsWith('#') ? 'comment' : ''}">${escHtml(cmd)}</div>`).join('')}
+        </div>` : ''}
+    </div>
+  </div>`;
+}
+
+function exportJSON() {
+  if (!currentResults) return;
+  const blob = new Blob([JSON.stringify(currentResults, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `certmortem_${currentDomain}_${Date.now()}.json`;
+  a.click();
+}
+
+function exportText() {
+  if (!currentResults) return;
+  const s = currentResults.summary || {};
+  const lines = [
+    'CERTMORTEM — POST-BREACH FORENSICS REPORT',
+    '=' .repeat(60),
+    `Domain    : ${currentDomain}`,
+    `Timestamp : ${currentResults.scan_timestamp || new Date().toISOString()}`,
+    '=' .repeat(60),
+    '',
+    'SUMMARY',
+    '-'.repeat(40),
+    `Total certificates   : ${s.total_certificates || 0}`,
+    `Still-valid certs    : ${s.still_valid_certificates || 0}`,
+    `Secrets in public    : ${s.secrets_in_public_code || 0}`,
+    `Critical secrets     : ${s.critical_high_secrets || 0}`,
+    `Data breaches        : ${s.data_breaches || 0}`,
+    `Password breaches    : ${s.password_breaches || 0}`,
+    '',
+    'PRIORITY ACTIONS',
+    '-'.repeat(40),
+    ...(currentResults.priority_actions || []).map((a, i) =>
+      `[${i+1}] ${a.severity?.toUpperCase()}: ${a.action}\n    ${a.reason || ''}\n    ${(a.commands || []).join('\n    ')}`
+    ),
+    '',
+    'Full data available in JSON export.',
+  ];
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `certmortem_${currentDomain}_${Date.now()}.txt`;
+  a.click();
+}
+
+function escHtml(str) {
+  return String(str || '')
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+
+// Allow Enter key to trigger scan
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('domainInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') startScan();
+  });
+});
+</script>
+</body>
+</html>
